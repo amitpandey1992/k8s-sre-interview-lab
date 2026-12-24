@@ -1,4 +1,14 @@
-# 02 — Deployment Strategies, Rolling Updates, Blue-Green & Rollback
+# 02 — Deployment Strategies: Rolling Update, Blue-Green, Canary & Rollback
+
+## Quick Comparison (Interview Cheat Sheet)
+
+| Strategy | Traffic Shift | Rollback Speed | Extra Infra Cost | Best Use Case |
+|---|---|---|---|---|
+| **Rolling Update** | Gradual pod-by-pod | Medium (re-roll pods) | Low (`maxSurge: 1`) | Standard stateless microservices |
+| **Blue-Green** | Instant (`0% → 100%`) | **Instant** (Service selector switch) | High (`2x` pods briefly) | Breaking schema/API changes, instant cutover |
+| **Canary** | Progressive (`10% → 30% → 100%`) | Fast (scale down canary / Argo Rollout abort) | Low (`+10%` pods) | High-risk Fixed Income / pricing engines |
+
+---
 
 ## 1. Zero-Downtime Rolling Update (`charts/bond-pricing/templates/deployment.yaml`)
 
@@ -82,3 +92,31 @@ kubectl annotate application bond-pricing -n argocd argocd.argoproj.io/refresh=h
 # argocd app history bond-pricing
 # argocd app rollback bond-pricing <HISTORY_ID>
 ```
+
+---
+
+## 4. Canary Deployment (`k8s/canary/`)
+
+Canary exposes the new version (`v2-canary`) to a small percentage of live traffic (e.g., **10%**) while **90%** stays on `v1-stable`, verifying 5xx error rates and p99 latency in Prometheus before promoting to 100%.
+
+```mermaid
+flowchart LR
+    Svc["Service: bond-pricing<br/>selector: app=bond-pricing"] -->|90% Traffic - 9 Pods| Stable["Deployment: bond-pricing-stable (v1)"]
+    Svc -->|10% Traffic - 1 Pod| Canary["Deployment: bond-pricing-canary (v2)"]
+    Canary -.->|Prometheus Analysis:<br/>5xx <= 1% ?| ArgoRollouts["Argo Rollouts<br/>10% -> 30% -> 60% -> 100%"]
+```
+
+### Option A: Native Kubernetes Replica-Weighted Canary (`k8s/canary/deployment-stable.yaml` + `deployment-canary.yaml`)
+```bash
+kubectl create namespace lab-canary
+kubectl apply -f k8s/canary/deployment-stable.yaml -f k8s/canary/deployment-canary.yaml
+
+# Verify 9 stable pods + 1 canary pod behind the same Service
+kubectl get pods,endpoints -n lab-canary
+
+# Promote canary or abort immediately by scaling canary to 0:
+kubectl scale deployment/bond-pricing-canary -n lab-canary --replicas=0
+```
+
+### Option B: Automated Progressive Canary with Argo Rollouts (`k8s/canary/argo-rollout-canary.yaml`)
+Uses `AnalysisTemplate` to query **Prometheus** (`http_requests_total{status=~"5.."}`) at each step (`10% → 30% → 60% → 100%`) and **automatically aborts & rolls back** if the 5xx error rate exceeds 1%.

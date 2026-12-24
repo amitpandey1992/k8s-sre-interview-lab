@@ -1,0 +1,53 @@
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: bond-pricing-canary
+  namespace: lab-canary
+  labels:
+    app: bond-pricing
+    track: canary
+spec:
+  # 1 replica = 10% of traffic alongside 9 stable replicas
+  replicas: 1
+  selector:
+    matchLabels:
+      app: bond-pricing
+      track: canary
+  template:
+    metadata:
+      labels:
+        app: bond-pricing
+        track: canary
+        version: v2-canary
+    spec:
+      containers:
+        - name: bond-pricing
+          image: nginx:1.26-alpine
+          ports:
+            - containerPort: 80
+          readinessProbe:
+            httpGet:
+              path: /
+              port: 80
+            initialDelaySeconds: 2
+            periodSeconds: 3
+          resources:
+            requests:
+              cpu: 10m
+              memory: 16Mi
+            limits:
+              cpu: 50m
+              memory: 32Mi
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: bond-pricing
+  namespace: lab-canary
+spec:
+  # Matches BOTH stable (9 pods) and canary (1 pod) -> ~90/10 traffic split
+  selector:
+    app: bond-pricing
+  ports:
+    - port: 80
+      targetPort: 80

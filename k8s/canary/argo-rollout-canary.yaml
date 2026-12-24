@@ -1,0 +1,54 @@
+# Enterprise Production Canary using Argo Rollouts + Prometheus Analysis
+# (Requires Argo Rollouts controller installed in the cluster)
+apiVersion: argoproj.io/v1alpha1
+kind: Rollout
+metadata:
+  name: bond-pricing
+  namespace: prod
+spec:
+  replicas: 10
+  selector:
+    matchLabels:
+      app: bond-pricing
+  template:
+    metadata:
+      labels:
+        app: bond-pricing
+    spec:
+      containers:
+        - name: bond-pricing
+          image: ghcr.io/amitpandey1992/bond-pricing:v2
+          ports:
+            - containerPort: 8080
+  strategy:
+    canary:
+      steps:
+        - setWeight: 10
+        - pause: { duration: 5m }
+        - analysis:
+            templates:
+              - templateName: success-rate-check
+        - setWeight: 30
+        - pause: { duration: 5m }
+        - setWeight: 60
+        - pause: { duration: 5m }
+---
+apiVersion: argoproj.io/v1alpha1
+kind: AnalysisTemplate
+metadata:
+  name: success-rate-check
+  namespace: prod
+spec:
+  metrics:
+    - name: http-5xx-rate
+      interval: 1m
+      # Auto-rollback if 5xx error rate exceeds 1%
+      successCondition: result[0] <= 0.01
+      failureLimit: 2
+      provider:
+        prometheus:
+          address: http://kube-prometheus-stack-prometheus.monitoring.svc.cluster.local:9090
+          query: |
+            sum(rate(http_requests_total{service="bond-pricing",status=~"5.."}[2m]))
+            /
+            sum(rate(http_requests_total{service="bond-pricing"}[2m]))

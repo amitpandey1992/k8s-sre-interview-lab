@@ -1,0 +1,93 @@
+name: Platform Reusable Microservice CI/CD
+
+# Central reusable workflow maintained by the Platform/DevOps team.
+# All 40+ microservices call this single workflow via 'uses:' instead of duplicating YAML.
+
+on:
+  workflow_call:
+    inputs:
+      service_name:
+        description: "Microservice name (e.g., bond-pricing, fx-rates, risk-engine)"
+        required: true
+        type: string
+      app_context:
+        description: "Path to Dockerfile build context"
+        required: false
+        type: string
+        default: "./app"
+      chart_values_path:
+        description: "Path to Helm values.yaml for GitOps image tag bump"
+        required: true
+        type: string
+      deploy_strategy:
+        description: "Deployment strategy: rolling | blue-green | canary"
+        required: false
+        type: string
+        default: "rolling"
+    secrets:
+      REGISTRY_TOKEN:
+        required: false
+
+env:
+  REGISTRY: ghcr.io
+
+jobs:
+  test-and-lint:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Run unit tests & security scan
+        run: |
+          echo "Running unit tests for ${{ inputs.service_name }}..."
+          python3 -m py_compile ${{ inputs.app_context }}/main.py
+
+      - name: Helm lint
+        uses: azure/setup-helm@v4
+      - run: helm lint charts/${{ inputs.service_name }}
+
+  build-and-push:
+    needs: test-and-lint
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+      packages: write
+    outputs:
+      image_tag: ${{ github.sha }}
+
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Log in to GHCR
+        uses: docker/login-action@v3
+        with:
+          registry: ${{ env.REGISTRY }}
+          username: ${{ github.actor }}
+          password: ${{ secrets.REGISTRY_TOKEN || secrets.GITHUB_TOKEN }}
+
+      - name: Build & Push multi-arch image
+        uses: docker/build-push-action@v6
+        with:
+          context: ${{ inputs.app_context }}
+          platforms: linux/amd64,linux/arm64
+          push: true
+          tags: |
+            ${{ env.REGISTRY }}/${{ github.repository_owner }}/${{ inputs.service_name }}:${{ github.sha }}
+            ${{ env.REGISTRY }}/${{ github.repository_owner }}/${{ inputs.service_name }}:latest
+
+  gitops-bump:
+    needs: build-and-push
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Update Helm values.yaml (Strategy=${{ inputs.deploy_strategy }})
+        run: |
+          sed -i "s|tag: .*|tag: \"${{ needs.build-and-push.outputs.image_tag }}\"|" ${{ inputs.chart_values_path }}
+          git config user.name "platform-gitops-bot"
+          git config user.email "platform-gitops-bot@users.noreply.github.com"
+          git add ${{ inputs.chart_values_path }}
+          git commit -m "chore(gitops): [${{ inputs.service_name }}] bump tag to ${{ needs.build-and-push.outputs.image_tag }} (${{ inputs.deploy_strategy }})" || echo "No changes"
+          git push

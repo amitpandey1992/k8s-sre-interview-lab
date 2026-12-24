@@ -1,0 +1,22 @@
+name: bond-pricing CI/CD (Caller Workflow)
+
+# App teams only maintain this ~15-line caller file per microservice.
+# All build, security, Helm lint, and GitOps logic lives in reusable-microservice-ci.yml.
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - "app/**"
+      - "charts/bond-pricing/**"
+  workflow_dispatch:
+
+jobs:
+  deploy:
+    uses: ./.github/workflows/reusable-microservice-ci.yml
+    with:
+      service_name: "bond-pricing"
+      app_context: "./app"
+      chart_values_path: "charts/bond-pricing/values.yaml"
+      deploy_strategy: "rolling"
+    secrets: inherit

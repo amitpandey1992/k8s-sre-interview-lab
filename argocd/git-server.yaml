@@ -1,0 +1,44 @@
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: git-server
+  namespace: argocd
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app: git-server
+  template:
+    metadata:
+      labels:
+        app: git-server
+    spec:
+      containers:
+        - name: git-daemon
+          image: alpine:latest
+          command:
+            - sh
+            - -c
+            - apk add --no-cache git git-daemon && git config --system --add safe.directory '*' && exec git daemon --reuseaddr --base-path=/git --export-all --verbose /git
+          ports:
+            - containerPort: 9418
+          volumeMounts:
+            - name: git-repos
+              mountPath: /git
+      volumes:
+        - name: git-repos
+          hostPath:
+            path: /home/ubuntu/git-repos
+            type: Directory
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: git-server
+  namespace: argocd
+spec:
+  selector:
+    app: git-server
+  ports:
+    - port: 9418
+      targetPort: 9418

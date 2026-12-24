@@ -1,0 +1,14 @@
+apiVersion: v1
+kind: Service
+metadata:
+  name: bond-pricing-live
+  namespace: lab-bluegreen
+spec:
+  # Switch traffic instantly by changing slot: blue -> slot: green
+  # Rollback instantly by changing slot: green -> slot: blue
+  selector:
+    app: bond-pricing
+    slot: blue
+  ports:
+    - port: 80
+      targetPort: 80

@@ -31,6 +31,7 @@ flowchart LR
 | Topic / Interview Question | File to Refer To | What It Contains |
 |---|---|---|
 | **🎯 Role & Requirements Master Mapping** | [`docs/00-JD-MAPPING.md`](docs/00-JD-MAPPING.md) | **Point-by-point mapping** of every VP DevOps / Fixed Income requirement to this repo |
+| **⚡ 2-Min End-to-End Quick Overview** | [`docs/06-END-TO-END-QUICK-OVERVIEW.md`](docs/06-END-TO-END-QUICK-OVERVIEW.md) | **Short interview cheat sheet**: Step 1 → Step 8 workflow from Git Push to Monitoring |
 | **Sample Microservice & Container Build** | [`app/main.py`](app/main.py), [`app/Dockerfile`](app/Dockerfile) | Stateless Python HTTP service exposing `/`, `/healthz`, and `/metrics` (Prometheus 200/500 counters) |
 | **CI/CD Build & GitOps Pipeline** | [`.github/workflows/ci-cd.yml`](.github/workflows/ci-cd.yml) | Single-repo GitHub Actions: multi-arch Docker build/push + Helm `values.yaml` bump |
 | **Reusable Platform CI/CD (40+ Services)** | [`.github/workflows/reusable-microservice-ci.yml`](.github/workflows/reusable-microservice-ci.yml), [`.github/workflows/caller-bond-pricing.yml`](.github/workflows/caller-bond-pricing.yml) | Central `workflow_call` platform pipeline + 15-line microservice caller |

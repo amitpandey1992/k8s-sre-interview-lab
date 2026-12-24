@@ -1,0 +1,38 @@
+# ArgoCD ApplicationSet: Automated Multi-Environment Delivery (dev -> qa -> uat -> staging -> prod)
+apiVersion: argoproj.io/v1alpha1
+kind: ApplicationSet
+metadata:
+  name: bond-pricing-envs
+  namespace: argocd
+spec:
+  generators:
+    - list:
+        elements:
+          - env: dev
+            valuesFile: environments/values-dev.yaml
+            autoSync: "true"
+          - env: uat
+            valuesFile: environments/values-uat.yaml
+            autoSync: "true"
+          - env: prod
+            valuesFile: environments/values-prod.yaml
+            autoSync: "false" # Production requires manual approval gate
+  template:
+    metadata:
+      name: "bond-pricing-{{env}}"
+    spec:
+      project: default
+      source:
+        repoURL: git://git-server.argocd.svc.cluster.local/lab-app.git
+        targetRevision: main
+        path: charts/bond-pricing
+        helm:
+          valueFiles:
+            - values.yaml
+            - "{{valuesFile}}"
+      destination:
+        server: https://kubernetes.default.svc
+        namespace: "fi-{{env}}"
+      syncPolicy:
+        syncOptions:
+          - CreateNamespace=true

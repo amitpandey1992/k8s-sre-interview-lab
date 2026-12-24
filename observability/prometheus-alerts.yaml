@@ -1,0 +1,53 @@
+apiVersion: monitoring.coreos.com/v1
+kind: PrometheusRule
+metadata:
+  name: bond-pricing-sre-alerts
+  namespace: monitoring
+  labels:
+    release: kube-prometheus-stack
+spec:
+  groups:
+    - name: fixed-income.sre.rules
+      rules:
+        - alert: HighHttp5xxErrorRate
+          expr: |
+            100 * (
+              sum(rate(http_server_requests_seconds_count{status=~"5.."}[5m]))
+              /
+              sum(rate(http_server_requests_seconds_count[5m]))
+            ) > 1
+          for: 2m
+          labels:
+            severity: critical
+            domain: fixed-income
+          annotations:
+            summary: "High 5xx error rate (>1%) on bond-pricing"
+            description: "5xx rate is {{ $value }}% over the last 5 minutes."
+
+        - alert: HighP99Latency
+          expr: |
+            histogram_quantile(0.99, sum by (le) (rate(http_server_requests_seconds_bucket[5m]))) > 0.5
+          for: 3m
+          labels:
+            severity: warning
+            domain: fixed-income
+          annotations:
+            summary: "p99 latency exceeded 500ms"
+
+        - alert: PodOOMKilled
+          expr: |
+            kube_pod_container_status_last_terminated_reason{reason="OOMKilled"} == 1
+          for: 0m
+          labels:
+            severity: critical
+          annotations:
+            summary: "Pod {{ $labels.namespace }}/{{ $labels.pod }} was OOMKilled"
+
+        - alert: PodCrashLoopBackOff
+          expr: |
+            kube_pod_container_status_waiting_reason{reason="CrashLoopBackOff"} == 1
+          for: 2m
+          labels:
+            severity: critical
+          annotations:
+            summary: "Pod {{ $labels.namespace }}/{{ $labels.pod }} is in CrashLoopBackOff"

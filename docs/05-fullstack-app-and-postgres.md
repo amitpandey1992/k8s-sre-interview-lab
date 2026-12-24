@@ -4,7 +4,7 @@
 
 ```mermaid
 flowchart LR
-    CI["Maven Build (JDK 17 + JUnit Tests)<br/>-> Multi-Stage Thin JRE Image"] -->|Push| Artifactory["JFrog Artifactory<br/>my-jfrog-artifactory.duckdns.org"]
+    CI["Maven Build (JDK 17 + JUnit Tests)<br/>-> Multi-Stage Thin JRE Image"] -->|Push| Artifactory["JFrog Artifactory<br/>artifactory.internal.fixedincome.local"]
     Artifactory -->|Pull via imagePullSecret| AppPods["Deployment: bond-pricing (2 Replicas)<br/>Spring Boot 3 + JPA + Actuator<br/>initContainer: pg_isready"]
     User[Browser / API Client] -->|HTTP :80 / NodePort :30800| AppSvc[Service: bond-pricing]
     AppSvc --> AppPods
@@ -23,7 +23,7 @@ flowchart LR
    - **Stage 1 (`maven:3.9-eclipse-temurin-17`):** Compiles Java 17 code, runs **JUnit 5 unit tests** (`mvn -B test` / `mvn -B clean package`), and produces the fat JAR.
    - **Stage 2 (`eclipse-temurin:17-jre-jammy`):** Copies **only the JAR** into a thin JRE-only image (multi-arch `amd64` + `arm64`, no JDK/Maven), runs as non-root `appuser`, and sets `-XX:MaxRAMPercentage=75.0` so the JVM respects Kubernetes memory limits.
 2. **JFrog Artifactory Integration:**
-   - CI pushes immutable images to `my-jfrog-artifactory.duckdns.org/docker-local/bond-pricing:<sha>`.
+   - CI pushes immutable images to `artifactory.internal.fixedincome.local/docker-local/bond-pricing:<sha>`.
    - Kubernetes pulls from Artifactory using `imagePullSecrets`.
 3. **PostgreSQL `StatefulSet` + `Secret` + `PVC`:**
    - Stable pod identity (`bond-pricing-db-0`) + persistent storage (`pgdata-bond-pricing-db-0`).

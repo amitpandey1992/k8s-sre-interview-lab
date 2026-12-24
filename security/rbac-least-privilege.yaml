@@ -1,0 +1,31 @@
+# Least-Privilege RBAC for bond-pricing microservice
+apiVersion: v1
+kind: ServiceAccount
+metadata:
+  name: bond-pricing-sa
+  namespace: lab-helm
+automountServiceAccountToken: false
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: Role
+metadata:
+  name: bond-pricing-readonly
+  namespace: lab-helm
+rules:
+  - apiGroups: [""]
+    resources: ["configmaps"]
+    verbs: ["get", "list"]
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata:
+  name: bond-pricing-readonly-binding
+  namespace: lab-helm
+subjects:
+  - kind: ServiceAccount
+    name: bond-pricing-sa
+    namespace: lab-helm
+roleRef:
+  kind: Role
+  name: bond-pricing-readonly
+  apiGroup: rbac.authorization.k8s.io

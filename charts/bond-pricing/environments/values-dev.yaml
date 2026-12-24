@@ -1,0 +1,10 @@
+# Dev Environment Overrides
+replicaCount: 1
+appVersionLabel: "dev"
+resources:
+  requests:
+    cpu: 50m
+    memory: 192Mi
+  limits:
+    cpu: 250m
+    memory: 384Mi

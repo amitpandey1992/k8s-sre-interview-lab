@@ -1,0 +1,13 @@
+# Production Environment Overrides
+replicaCount: 3
+appVersionLabel: "prod"
+strategy:
+  maxUnavailable: 0
+  maxSurge: 1
+resources:
+  requests:
+    cpu: 250m
+    memory: 512Mi
+  limits:
+    cpu: 1000m
+    memory: 1Gi

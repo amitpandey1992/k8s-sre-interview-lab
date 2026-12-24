@@ -20,10 +20,10 @@ on:
         required: true
         type: string
       registry:
-        description: "Container registry (e.g., my-jfrog-artifactory.duckdns.org/docker-local)"
+        description: "Container registry (e.g., artifactory.internal.fixedincome.local/docker-local)"
         required: false
         type: string
-        default: "my-jfrog-artifactory.duckdns.org/docker-local"
+        default: "artifactory.internal.fixedincome.local/docker-local"
       deploy_strategy:
         description: "Deployment strategy: rolling | blue-green | canary"
         required: false
@@ -51,6 +51,21 @@ jobs:
       - name: Run Maven compile & JUnit unit tests
         working-directory: ${{ inputs.app_context }}
         run: mvn -B test
+
+      - name: SonarQube Code Quality & Security Gate
+        if: ${{ vars.SONAR_HOST_URL != '' }}
+        working-directory: ${{ inputs.app_context }}
+        env:
+          SONAR_TOKEN: ${{ secrets.SONAR_TOKEN }}
+        run: mvn -B sonar:sonar -Dsonar.host.url=${{ vars.SONAR_HOST_URL }}
+
+      - name: Trivy Filesystem & Dependency Vulnerability Scan
+        uses: aquasecurity/trivy-action@0.28.0
+        with:
+          scan-type: "fs"
+          scan-ref: "${{ inputs.app_context }}"
+          severity: "CRITICAL,HIGH"
+          exit-code: "0"
 
       - name: Helm lint
         uses: azure/setup-helm@v4

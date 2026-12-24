@@ -1,0 +1,20 @@
+# Zero-Trust NetworkPolicy: Only bond-pricing pods may reach PostgreSQL :5432
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: allow-app-to-postgres-only
+  namespace: lab-helm
+spec:
+  podSelector:
+    matchLabels:
+      app: bond-pricing-db
+  policyTypes:
+    - Ingress
+  ingress:
+    - from:
+        - podSelector:
+            matchLabels:
+              app: bond-pricing
+      ports:
+        - protocol: TCP
+          port: 5432

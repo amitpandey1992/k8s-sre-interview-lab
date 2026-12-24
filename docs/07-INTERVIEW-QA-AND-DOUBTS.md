@@ -141,3 +141,14 @@ Enterprise teams maintain 3 Maven repositories configured via `<distributionMana
 3. **Self-Hosted Runner `actions/checkout` Permission Denied:** Maven Docker container created `app/target/` owned by `root`; fixed with `docker run -u $(id -u):$(id -g)` in [`reusable-microservice-ci.yml`](../.github/workflows/reusable-microservice-ci.yml).
 4. **Helm `pending-upgrade` Stuck After VM Reboot:** Cleared the stuck `sh.helm.release.v1.bond-pricing.v8` secret in `lab-helm` before re-running `deploy-prod`.
 5. **Grafana `ERR_CONNECTION_TIMED_OUT`:** Pod showed `2/3 Running`, so `Service` `Endpoints` were empty; fixed with `kubectl rollout restart deploy/kube-prometheus-stack-grafana -n monitoring`.
+
+---
+
+## 5. Module 3 — Live Failure Injection Key Takeaways
+
+| Failure Scenario | Root Cause & Exit Code | Where to See Evidence | Key Interview Takeaway |
+|---|---|---|---|
+| **`OOMKilled`** | Memory exceeds `resources.limits.memory` → Linux OOM killer sends `SIGKILL` (**Exit Code `137`**) | `kubectl describe pod`, Loki (`{namespace="fi-dev"}` keeps pre-crash logs), Prometheus `kube_pod_container_status_restarts_total` | `containerd` may report `reason="Error"` (with Exit Code `137`) when a subshell process is OOM-killed; always check Exit Code `137` + pre-crash logs in Loki. |
+| **`CrashLoopBackOff`** | App exits on startup (e.g., `FAIL_STARTUP=true` → **Exit Code `1`**) | `kubectl logs --previous`, Loki, `kubectl describe pod` | `CrashLoopBackOff` is a **state** (`10s → 20s → 40s ... 5m` backoff), not the root cause itself. |
+| **Broken `readinessProbe`** | Probe points to `/nonexistent` (`404`), container stays `0/1 Running` (`0 restarts`) | `kubectl get endpoints`, `kubectl describe pod` (`Events`), Prometheus `kube_pod_status_ready` | With `maxUnavailable: 0`, Kubernetes halts the rollout and keeps old `v1` pods serving traffic (**Zero Downtime**). |
+| **`ImagePullBackOff`** | Wrong image tag (`nonexistent-tag-999`) or missing `imagePullSecret` | `kubectl describe pod` (`Events`), Prometheus `kube_pod_container_status_waiting_reason` | Container never starts, so **Loki has no app logs** — always check `kubectl describe pod` Events. |

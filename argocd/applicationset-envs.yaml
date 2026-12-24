@@ -23,7 +23,7 @@ spec:
     spec:
       project: default
       source:
-        repoURL: git://git-server.argocd.svc.cluster.local/lab-app.git
+        repoURL: https://github.com/amitpandey1992/k8s-sre-interview-lab.git
         targetRevision: main
         path: charts/bond-pricing
         helm:

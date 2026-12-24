@@ -45,8 +45,9 @@ jobs:
             --set db.password="StrongLabPass#2026" \
             --set service.type=NodePort \
             --set service.nodePort=30801 \
+            --timeout 8m \
             --wait
-          curl -sf http://127.0.0.1:30801/healthz
+          curl -sf --retry 5 --retry-delay 2 http://127.0.0.1:30801/healthz
 
   deploy-uat:
     needs: [build-and-import, deploy-dev]
@@ -63,8 +64,9 @@ jobs:
             --set db.password="StrongLabPass#2026" \
             --set service.type=NodePort \
             --set service.nodePort=30802 \
+            --timeout 8m \
             --wait
-          curl -sf http://127.0.0.1:30802/healthz
+          curl -sf --retry 5 --retry-delay 2 http://127.0.0.1:30802/healthz
 
   deploy-prod:
     needs: [build-and-import, deploy-uat]
@@ -80,5 +82,7 @@ jobs:
             --set db.password="StrongLabPass#2026" \
             --set service.type=NodePort \
             --set service.nodePort=30800 \
+            --timeout 8m \
             --wait
+          sleep 3
           python3 ./scripts/ops_health_check.py http://127.0.0.1:30800 lab-helm

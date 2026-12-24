@@ -36,6 +36,16 @@ spec:
           command: {{ toJson .Values.customCommand }}
           {{- end }}
           env:
+            {{- if .Values.otel.enabled }}
+            - name: JAVA_TOOL_OPTIONS
+              value: "-javaagent:/app/opentelemetry-javaagent.jar"
+            - name: OTEL_SERVICE_NAME
+              value: {{ .Release.Name | quote }}
+            - name: OTEL_EXPORTER_OTLP_ENDPOINT
+              value: {{ .Values.otel.endpoint | quote }}
+            - name: OTEL_EXPORTER_OTLP_PROTOCOL
+              value: "grpc"
+            {{- end }}
             - name: APP_VERSION
               value: {{ .Values.appVersionLabel | quote }}
             - name: FAIL_STARTUP

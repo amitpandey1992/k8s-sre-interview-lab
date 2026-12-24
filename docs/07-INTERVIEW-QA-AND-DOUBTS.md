@@ -209,3 +209,25 @@ Enterprise teams maintain 3 Maven repositories configured via `<distributionMana
 - **Zero-Downtime:** Goal (not a 4th strategy) = `readinessProbe` + `maxSurge: 1` (`S = +1`, New `+1` first) + `maxUnavailable: 0` (`U = 0`, Down `0` until ready) + `preStop`
 - **Observability:** Prometheus (Numbers) + Alloy (Collector) + Loki (Pre-crash Logs) + Grafana (UI)
 - **Exit Codes:** `137` = `OOMKilled` (`SIGKILL`) | `1` = App Crash (`CrashLoopBackOff` is a backoff state, not the cause) | `ImagePullBackOff` = check `kubectl describe` Events (no Loki logs)
+
+---
+
+## 7. Distributed Tracing, Branching Strategies & Fixed Income VP Leadership
+
+### Q16: What is Distributed Tracing, and how is OpenTelemetry different from New Relic?
+- **Tracing:** Tracks a single request across multiple microservices using a shared **`Trace ID`** (`traceparent` header). Each step (HTTP call, SQL query) is a **`Span`**, visualized as a **Waterfall Timeline**.
+- **OpenTelemetry vs New Relic (USB-C Cable vs TV):**
+  - **OpenTelemetry (OTel)** is the vendor-neutral open-source agent/standard (the **cable**) that collects Metrics, Logs, and Traces without vendor lock-in.
+  - **New Relic / Datadog / Grafana Tempo** is the backend UI/database (the **TV/screen**) where traces are stored and viewed.
+- **In This Lab:** Added `opentelemetry-javaagent-2.10.0.jar` in [`app/Dockerfile`](../app/Dockerfile) sending OTLP gRPC traces to **Grafana Tempo** (`tempo.monitoring.svc.cluster.local:4317`), viewable in **Grafana → Explore → Tempo**.
+
+### Q17: Which Branching Strategy & Release Governance model fits Fixed Income DevOps?
+- **Trunk-Based Development (GitOps Standard):** Single `main` branch + short-lived feature branches → automated PR checks (`mvn test`, SonarQube, Trivy, `helm lint`) → merge to `main` → auto-deploy `Dev`/`UAT` → **Manual Approval Gate** for `Prod` ([`applicationset-envs.yaml`](../argocd/applicationset-envs.yaml)).
+- **Release Governance Rules:**
+  1. **Branch Protection:** No direct commits to `main`; peer review + green CI required.
+  2. **Build Once, Deploy Many:** Promote the exact same immutable `<sha>` image from `Dev → UAT → Prod`.
+  3. **Separation of Duties (SOX):** Developers do not self-approve `Prod`; releases happen in approved maintenance windows outside market hours.
+
+### Q18: How do you partner with Traders, Business Managers, and Mentor Junior Engineers?
+- **With Traders & Business:** Respect **Market Open/Close Freeze Windows**, and during P1 incidents communicate **Business Impact + MTTR/Rollback ETA** first rather than low-level Kubernetes jargon.
+- **Mentoring & Developer Experience:** Build **Golden Paths** — 15-line caller CI workflows ([`caller-bond-pricing.yml`](../.github/workflows/caller-bond-pricing.yml)), standardized Helm charts, and pre-wired Grafana dashboards (Metrics + Logs + Traces) so 40+ teams ship safely and fast.

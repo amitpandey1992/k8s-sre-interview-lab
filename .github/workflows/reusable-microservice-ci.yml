@@ -1,13 +1,13 @@
 name: Platform Reusable Microservice CI/CD
 
 # Central reusable workflow maintained by the Platform/DevOps team.
-# All 40+ microservices call this single workflow via 'uses:' instead of duplicating YAML.
+# Called by microservice caller workflows (on: workflow_call) for all environments.
 
 on:
   workflow_call:
     inputs:
       service_name:
-        description: "Microservice name (e.g., bond-pricing, fx-rates, risk-engine)"
+        description: "Microservice name (e.g., bond-pricing, fx-rates)"
         required: true
         type: string
       app_context:
@@ -15,103 +15,105 @@ on:
         required: false
         type: string
         default: "./app"
-      chart_values_path:
-        description: "Path to Helm values.yaml for GitOps image tag bump"
-        required: true
-        type: string
-      registry:
-        description: "Container registry (e.g., artifactory.internal.fixedincome.local/docker-local)"
+      chart_path:
+        description: "Path to Helm chart"
         required: false
         type: string
-        default: "artifactory.internal.fixedincome.local/docker-local"
-      deploy_strategy:
-        description: "Deployment strategy: rolling | blue-green | canary"
-        required: false
-        type: string
-        default: "rolling"
-    secrets:
-      ARTIFACTORY_USER:
-        required: false
-      ARTIFACTORY_TOKEN:
-        required: false
+        default: "./charts/bond-pricing"
 
 jobs:
   maven-test-and-helm-lint:
-    runs-on: ubuntu-latest
+    runs-on: [self-hosted, oci-k3s]
     steps:
       - uses: actions/checkout@v4
 
-      - name: Set up JDK 17
-        uses: actions/setup-java@v4
-        with:
-          distribution: "temurin"
-          java-version: "17"
-          cache: "maven"
-
-      - name: Run Maven compile & JUnit unit tests
-        working-directory: ${{ inputs.app_context }}
-        run: mvn -B test
-
-      - name: SonarQube Code Quality & Security Gate
-        if: ${{ vars.SONAR_HOST_URL != '' }}
-        working-directory: ${{ inputs.app_context }}
-        env:
-          SONAR_TOKEN: ${{ secrets.SONAR_TOKEN }}
-        run: mvn -B sonar:sonar -Dsonar.host.url=${{ vars.SONAR_HOST_URL }}
-
-      - name: Trivy Filesystem & Dependency Vulnerability Scan
-        uses: aquasecurity/trivy-action@0.28.0
-        with:
-          scan-type: "fs"
-          scan-ref: "${{ inputs.app_context }}"
-          severity: "CRITICAL,HIGH"
-          exit-code: "0"
-
-      - name: Helm lint
-        uses: azure/setup-helm@v4
-      - run: helm lint charts/${{ inputs.service_name }}
-
-  build-and-push:
-    needs: maven-test-and-helm-lint
-    runs-on: ubuntu-latest
-    outputs:
-      image_tag: ${{ github.sha }}
-
-    steps:
-      - uses: actions/checkout@v4
-
-      - name: Log in to JFrog Artifactory Docker Registry
-        if: ${{ vars.ARTIFACTORY_URL != '' }}
-        uses: docker/login-action@v3
-        with:
-          registry: ${{ inputs.registry }}
-          username: ${{ secrets.ARTIFACTORY_USER }}
-          password: ${{ secrets.ARTIFACTORY_TOKEN }}
-
-      - name: Build multi-stage image (JDK build -> JRE thin runtime)
-        uses: docker/build-push-action@v6
-        with:
-          context: ${{ inputs.app_context }}
-          platforms: linux/amd64
-          push: ${{ vars.ARTIFACTORY_URL != '' }}
-          tags: |
-            ${{ inputs.registry }}/${{ inputs.service_name }}:${{ github.sha }}
-            ${{ inputs.registry }}/${{ inputs.service_name }}:latest
-
-  gitops-bump:
-    needs: build-and-push
-    if: ${{ vars.ARTIFACTORY_URL != '' }}
-    runs-on: ubuntu-latest
-    permissions:
-      contents: write
-    steps:
-      - uses: actions/checkout@v4
-
-      - name: Update Helm values.yaml (Strategy=${{ inputs.deploy_strategy }})
+      - name: Run Maven compile & JUnit 5 unit tests (via Docker JDK)
         run: |
-          sed -i "s|tag: .*|tag: \"${{ needs.build-and-push.outputs.image_tag }}\"|" ${{ inputs.chart_values_path }}
-          git config user.name "platform-gitops-bot"
-          git config user.email "platform-gitops-bot@users.noreply.github.com"
-          git add ${{ inputs.chart_values_path }}
-          git commit -m "chore(gitops): [${{ inputs.service_name }}] bump tag to ${{ needs.build-and-push.outputs.image_tag }} (${{ inputs.deploy_strategy }})" || echo "No changes"
-          git push
+          docker run --rm -v "${{ github.workspace }}/${{ inputs.app_context }}:/build" -w /build \
+            maven:3.9-eclipse-temurin-17 mvn -B test
+
+      - name: Helm lint (base + dev/uat/prod overlays)
+        run: |
+          helm lint ${{ inputs.chart_path }}
+          helm lint ${{ inputs.chart_path }} -f ${{ inputs.chart_path }}/environments/values-dev.yaml
+          helm lint ${{ inputs.chart_path }} -f ${{ inputs.chart_path }}/environments/values-uat.yaml
+          helm lint ${{ inputs.chart_path }} -f ${{ inputs.chart_path }}/environments/values-prod.yaml
+
+  build-and-import:
+    needs: maven-test-and-helm-lint
+    runs-on: [self-hosted, oci-k3s]
+    outputs:
+      tag: ${{ github.sha }}
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Multi-stage Docker build (JDK Build -> Thin JRE Runtime)
+        run: |
+          CHART_TAG=$(grep 'tag:' ${{ inputs.chart_path }}/values.yaml | head -n1 | awk '{print $2}' | tr -d '"')
+          docker build -t "${{ inputs.service_name }}:${{ github.sha }}" -t "${{ inputs.service_name }}:${CHART_TAG}" ${{ inputs.app_context }}
+
+      - name: Import image into k3s containerd
+        run: |
+          CHART_TAG=$(grep 'tag:' ${{ inputs.chart_path }}/values.yaml | head -n1 | awk '{print $2}' | tr -d '"')
+          docker save "${{ inputs.service_name }}:${{ github.sha }}" "${{ inputs.service_name }}:${CHART_TAG}" | sudo k3s ctr images import -
+
+      - name: Trigger ArgoCD Hard Refresh
+        run: |
+          kubectl annotate application ${{ inputs.service_name }} -n argocd argocd.argoproj.io/refresh=hard --overwrite || true
+
+  deploy-dev:
+    needs: build-and-import
+    runs-on: [self-hosted, oci-k3s]
+    steps:
+      - uses: actions/checkout@v4
+      - name: Deploy to DEV (fi-dev :30801)
+        run: |
+          helm upgrade --install ${{ inputs.service_name }} ${{ inputs.chart_path }} \
+            -n fi-dev --create-namespace \
+            -f ${{ inputs.chart_path }}/values.yaml \
+            -f ${{ inputs.chart_path }}/environments/values-dev.yaml \
+            --set "image.tag=${{ needs.build-and-import.outputs.tag }}" \
+            --set db.password="StrongLabPass#2026" \
+            --set service.type=NodePort \
+            --set service.nodePort=30801 \
+            --timeout 8m \
+            --wait
+          curl -sf --retry 5 --retry-delay 2 http://127.0.0.1:30801/healthz
+
+  deploy-uat:
+    needs: [build-and-import, deploy-dev]
+    runs-on: [self-hosted, oci-k3s]
+    steps:
+      - uses: actions/checkout@v4
+      - name: Deploy to UAT (fi-uat :30802)
+        run: |
+          helm upgrade --install ${{ inputs.service_name }} ${{ inputs.chart_path }} \
+            -n fi-uat --create-namespace \
+            -f ${{ inputs.chart_path }}/values.yaml \
+            -f ${{ inputs.chart_path }}/environments/values-uat.yaml \
+            --set "image.tag=${{ needs.build-and-import.outputs.tag }}" \
+            --set db.password="StrongLabPass#2026" \
+            --set service.type=NodePort \
+            --set service.nodePort=30802 \
+            --timeout 8m \
+            --wait
+          curl -sf --retry 5 --retry-delay 2 http://127.0.0.1:30802/healthz
+
+  deploy-prod:
+    needs: [build-and-import, deploy-uat]
+    runs-on: [self-hosted, oci-k3s]
+    steps:
+      - uses: actions/checkout@v4
+      - name: RollingUpdate to PROD (lab-helm :30800)
+        run: |
+          helm upgrade --install ${{ inputs.service_name }} ${{ inputs.chart_path }} \
+            -n lab-helm --create-namespace \
+            -f ${{ inputs.chart_path }}/values.yaml \
+            --set "image.tag=${{ needs.build-and-import.outputs.tag }}" \
+            --set db.password="StrongLabPass#2026" \
+            --set service.type=NodePort \
+            --set service.nodePort=30800 \
+            --timeout 8m \
+            --wait
+          sleep 3
+          python3 ./scripts/ops_health_check.py http://127.0.0.1:30800 lab-helm

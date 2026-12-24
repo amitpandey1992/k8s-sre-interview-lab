@@ -206,6 +206,6 @@ Enterprise teams maintain 3 Maven repositories configured via `<distributionMana
 - **Traffic Flow:** `D → I → S → P` (`DNS` → `Ingress` → `Service` → `Pod`) + `conntrack` return
 - **OSI Layers:** `P - D - N - T - S - P - A` (`7 → 1` Encapsulate, `1 → 7` De-encapsulate)
 - **Workloads:** `Deployment` (Stateless) | `StatefulSet` (`db-0` + `PVC`) | `DaemonSet` (1 Pod/Node)
-- **Zero-Downtime:** Goal (not a 4th strategy) = `readinessProbe` + `maxUnavailable: 0, maxSurge: 1` + `preStop`
+- **Zero-Downtime:** Goal (not a 4th strategy) = `readinessProbe` + `maxSurge: 1` (`S = +1`, New `+1` first) + `maxUnavailable: 0` (`U = 0`, Down `0` until ready) + `preStop`
 - **Observability:** Prometheus (Numbers) + Alloy (Collector) + Loki (Pre-crash Logs) + Grafana (UI)
 - **Exit Codes:** `137` = `OOMKilled` (`SIGKILL`) | `1` = App Crash (`CrashLoopBackOff` is a backoff state, not the cause) | `ImagePullBackOff` = check `kubectl describe` Events (no Loki logs)

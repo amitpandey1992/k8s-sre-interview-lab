@@ -1,0 +1,33 @@
+name: PR Checks (Maven + JUnit + Helm Lint + Docker Build)
+
+on:
+  pull_request:
+    branches: [main]
+
+jobs:
+  pr-validation:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Set up JDK 17
+        uses: actions/setup-java@v4
+        with:
+          distribution: "temurin"
+          java-version: "17"
+          cache: "maven"
+
+      - name: Maven compile & JUnit 5 unit tests
+        working-directory: ./app
+        run: mvn -B test
+
+      - name: Helm lint (base + env overlays)
+        uses: azure/setup-helm@v4
+      - run: |
+          helm lint charts/bond-pricing
+          helm lint charts/bond-pricing -f charts/bond-pricing/environments/values-dev.yaml
+          helm lint charts/bond-pricing -f charts/bond-pricing/environments/values-uat.yaml
+          helm lint charts/bond-pricing -f charts/bond-pricing/environments/values-prod.yaml
+
+      - name: Multi-stage Docker build check (JDK -> Thin JRE)
+        run: docker build -t bond-pricing:pr-check ./app

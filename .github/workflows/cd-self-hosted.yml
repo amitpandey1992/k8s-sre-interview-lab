@@ -1,0 +1,78 @@
+name: CD - Self-Hosted OCI Pipeline (Build -> Dev -> UAT -> Prod)
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - "app/**"
+      - "charts/bond-pricing/**"
+  workflow_dispatch:
+
+jobs:
+  build-and-import:
+    runs-on: [self-hosted, oci-k3s]
+    outputs:
+      tag: ${{ github.sha }}
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Multi-stage Docker build (Maven + JUnit -> Thin JRE)
+        run: docker build -t "bond-pricing:${{ github.sha }}" ./app
+
+      - name: Import image into k3s containerd
+        run: docker save "bond-pricing:${{ github.sha }}" | sudo k3s ctr images import -
+
+  deploy-dev:
+    needs: build-and-import
+    runs-on: [self-hosted, oci-k3s]
+    steps:
+      - uses: actions/checkout@v4
+      - name: Deploy to DEV (fi-dev :30801)
+        run: |
+          helm upgrade --install bond-pricing ./charts/bond-pricing \
+            -n fi-dev --create-namespace \
+            -f ./charts/bond-pricing/values.yaml \
+            -f ./charts/bond-pricing/environments/values-dev.yaml \
+            --set "image.tag=${{ needs.build-and-import.outputs.tag }}" \
+            --set appVersionLabel=v2 \
+            --set db.password="StrongLabPass#2026" \
+            --set service.type=NodePort \
+            --set service.nodePort=30801 \
+            --wait
+          curl -sf http://127.0.0.1:30801/healthz
+
+  deploy-uat:
+    needs: [build-and-import, deploy-dev]
+    runs-on: [self-hosted, oci-k3s]
+    steps:
+      - uses: actions/checkout@v4
+      - name: Deploy to UAT (fi-uat :30802)
+        run: |
+          helm upgrade --install bond-pricing ./charts/bond-pricing \
+            -n fi-uat --create-namespace \
+            -f ./charts/bond-pricing/values.yaml \
+            -f ./charts/bond-pricing/environments/values-uat.yaml \
+            --set "image.tag=${{ needs.build-and-import.outputs.tag }}" \
+            --set appVersionLabel=v2 \
+            --set db.password="StrongLabPass#2026" \
+            --set service.type=NodePort \
+            --set service.nodePort=30802 \
+            --wait
+          curl -sf http://127.0.0.1:30802/healthz
+
+  deploy-prod:
+    needs: [build-and-import, deploy-uat]
+    runs-on: [self-hosted, oci-k3s]
+    steps:
+      - uses: actions/checkout@v4
+      - name: RollingUpdate to PROD (lab-helm :30800)
+        run: |
+          helm upgrade --install bond-pricing ./charts/bond-pricing \
+            -n lab-helm --create-namespace \
+            --set "image.tag=${{ needs.build-and-import.outputs.tag }}" \
+            --set appVersionLabel=v2 \
+            --set db.password="StrongLabPass#2026" \
+            --set service.type=NodePort \
+            --set service.nodePort=30800 \
+            --wait
+          python3 ./scripts/ops_health_check.py http://127.0.0.1:30800 lab-helm

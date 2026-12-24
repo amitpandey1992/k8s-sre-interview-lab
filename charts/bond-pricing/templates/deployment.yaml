@@ -83,7 +83,7 @@ spec:
             httpGet:
               path: /healthz
               port: 8080
-            initialDelaySeconds: 45
+            initialDelaySeconds: 60
             periodSeconds: 10
           resources:
             {{- toYaml .Values.resources | nindent 12 }}

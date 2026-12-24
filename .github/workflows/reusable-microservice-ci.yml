@@ -29,8 +29,9 @@ jobs:
 
       - name: Run Maven compile & JUnit 5 unit tests (via Docker JDK)
         run: |
-          docker run --rm -v "${{ github.workspace }}/${{ inputs.app_context }}:/build" -w /build \
-            maven:3.9-eclipse-temurin-17 mvn -B test
+          docker run --rm -u $(id -u):$(id -g) \
+            -v "${{ github.workspace }}/${{ inputs.app_context }}:/build" -w /build \
+            maven:3.9-eclipse-temurin-17 mvn -B -Duser.home=/tmp test
 
       - name: Helm lint (base + dev/uat/prod overlays)
         run: |

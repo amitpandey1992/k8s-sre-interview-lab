@@ -11,7 +11,7 @@ on:
         required: true
         type: string
       app_context:
-        description: "Path to Dockerfile build context"
+        description: "Path to Maven + Dockerfile build context"
         required: false
         type: string
         default: "./app"
@@ -19,61 +19,68 @@ on:
         description: "Path to Helm values.yaml for GitOps image tag bump"
         required: true
         type: string
+      registry:
+        description: "Container registry (e.g., my-jfrog-artifactory.duckdns.org/docker-local)"
+        required: false
+        type: string
+        default: "my-jfrog-artifactory.duckdns.org/docker-local"
       deploy_strategy:
         description: "Deployment strategy: rolling | blue-green | canary"
         required: false
         type: string
         default: "rolling"
     secrets:
-      REGISTRY_TOKEN:
+      ARTIFACTORY_USER:
+        required: false
+      ARTIFACTORY_TOKEN:
         required: false
 
-env:
-  REGISTRY: ghcr.io
-
 jobs:
-  test-and-lint:
+  maven-test-and-helm-lint:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
 
-      - name: Run unit tests & security scan
-        run: |
-          echo "Running unit tests for ${{ inputs.service_name }}..."
-          python3 -m py_compile ${{ inputs.app_context }}/main.py
+      - name: Set up JDK 17
+        uses: actions/setup-java@v4
+        with:
+          distribution: "temurin"
+          java-version: "17"
+          cache: "maven"
+
+      - name: Run Maven compile & JUnit unit tests
+        working-directory: ${{ inputs.app_context }}
+        run: mvn -B test
 
       - name: Helm lint
         uses: azure/setup-helm@v4
       - run: helm lint charts/${{ inputs.service_name }}
 
   build-and-push:
-    needs: test-and-lint
+    needs: maven-test-and-helm-lint
     runs-on: ubuntu-latest
-    permissions:
-      contents: write
-      packages: write
     outputs:
       image_tag: ${{ github.sha }}
 
     steps:
       - uses: actions/checkout@v4
 
-      - name: Log in to GHCR
+      - name: Log in to JFrog Artifactory Docker Registry
         uses: docker/login-action@v3
         with:
-          registry: ${{ env.REGISTRY }}
-          username: ${{ github.actor }}
-          password: ${{ secrets.REGISTRY_TOKEN || secrets.GITHUB_TOKEN }}
+          registry: ${{ inputs.registry }}
+          username: ${{ secrets.ARTIFACTORY_USER }}
+          password: ${{ secrets.ARTIFACTORY_TOKEN }}
 
-      - name: Build & Push multi-arch image
+      - name: Build multi-stage image (JDK build -> JRE thin runtime) & Push
         uses: docker/build-push-action@v6
         with:
           context: ${{ inputs.app_context }}
           platforms: linux/amd64,linux/arm64
           push: true
           tags: |
-            ${{ env.REGISTRY }}/${{ github.repository_owner }}/${{ inputs.service_name }}:${{ github.sha }}
-            ${{ env.REGISTRY }}/${{ github.repository_owner }}/${{ inputs.service_name }}:latest
+            ${{ inputs.registry }}/${{ inputs.service_name }}:${{ github.sha }}
+            ${{ inputs.registry }}/${{ inputs.service_name }}:latest
 
   gitops-bump:
     needs: build-and-push

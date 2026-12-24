@@ -18,17 +18,17 @@ strategy:
 
 readinessProbe:
   path: /healthz
-  initialDelaySeconds: 3
-  periodSeconds: 3
-  failureThreshold: 3
+  initialDelaySeconds: 15
+  periodSeconds: 5
+  failureThreshold: 6
 
 resources:
   requests:
-    cpu: 30m
-    memory: 64Mi
+    cpu: 100m
+    memory: 256Mi
   limits:
-    cpu: 200m
-    memory: 128Mi
+    cpu: 500m
+    memory: 512Mi
 
 db:
   enabled: true

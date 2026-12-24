@@ -43,3 +43,4 @@ flowchart LR
 | **Guide 2: All 3 Deployment Strategies** | [`docs/02-deployment-strategies.md`](docs/02-deployment-strategies.md) | Rolling Update, Blue-Green, Canary + Mermaid diagrams, `helm rollback` & ArgoCD `git revert` |
 | **Guide 3: Failure Injection Runbook** | [`docs/03-failure-injection-runbook.md`](docs/03-failure-injection-runbook.md) | `OOMKilled`, `CrashLoopBackOff`, Broken `readinessProbe`, `ImagePullBackOff` |
 | **Guide 4: Reusable 40-Service CI/CD** | [`docs/04-reusable-cicd-pipeline.md`](docs/04-reusable-cicd-pipeline.md) | Platform `workflow_call` architecture + Mermaid diagram |
+| **Guide 5: Full-Stack App + PostgreSQL** | [`docs/05-fullstack-app-and-postgres.md`](docs/05-fullstack-app-and-postgres.md) | FastAPI + PostgreSQL `StatefulSet`, `Secret`, `PVC`, `initContainer`, and live deploy steps |

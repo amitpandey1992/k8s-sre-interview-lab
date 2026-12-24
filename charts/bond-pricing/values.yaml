@@ -1,11 +1,16 @@
 replicaCount: 2
 
 image:
-  repository: nginx
-  tag: "1.25-alpine"
+  repository: bond-pricing
+  tag: "v1"
   pullPolicy: IfNotPresent
 
 appVersionLabel: "v1"
+
+service:
+  type: ClusterIP
+  port: 80
+  nodePort: 30800
 
 strategy:
   maxUnavailable: 0
@@ -13,17 +18,35 @@ strategy:
 
 readinessProbe:
   path: /healthz
-  initialDelaySeconds: 2
+  initialDelaySeconds: 3
   periodSeconds: 3
-  failureThreshold: 2
+  failureThreshold: 3
 
 resources:
   requests:
-    cpu: 20m
-    memory: 32Mi
-  limits:
-    cpu: 100m
+    cpu: 30m
     memory: 64Mi
+  limits:
+    cpu: 200m
+    memory: 128Mi
 
-badEnv: ""
+db:
+  enabled: true
+  image: postgres:16-alpine
+  name: fixed_income
+  user: bonduser
+  # Override in CI/CD or Helm CLI: --set db.password=<STRONG_PASSWORD>
+  # In production, manage via External Secrets Operator / Vault / Sealed Secrets.
+  password: "changeme-lab-only"
+  storageSize: 1Gi
+  storageClass: local-path
+  resources:
+    requests:
+      cpu: 50m
+      memory: 128Mi
+    limits:
+      cpu: 300m
+      memory: 256Mi
+
+failStartup: "false"
 customCommand: []

@@ -88,7 +88,7 @@ public class BondController {
               </style>
             </head>
             <body>
-              <h1>Fixed Income Bond Pricing Desk (Spring Boot + PostgreSQL) <span class="badge">%s — Zero-Downtime Rolling Update</span></h1>
+              <h1>Fixed Income Bond Pricing Desk (Spring Boot + PostgreSQL) <span class="badge">%s — Live Auto-Deployed via GitHub Actions + ArgoCD</span></h1>
               <p><a style="color:#38bdf8" href="/api/bonds">JSON API</a> | <a style="color:#38bdf8" href="/actuator/prometheus">Prometheus Metrics</a> | <a style="color:#38bdf8" href="/healthz">Healthz</a></p>
               <table>
                 <tr><th>ISIN</th><th>Issuer</th><th>Coupon</th><th>Yield</th><th>Clean Price</th></tr>

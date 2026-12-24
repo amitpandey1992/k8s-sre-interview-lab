@@ -1,4 +1,4 @@
-name: CD - Self-Hosted OCI Pipeline (Build -> Dev -> UAT -> Prod)
+name: CD - Self-Hosted OCI Pipeline (Build -> Dev -> UAT -> Prod + ArgoCD)
 
 on:
   push:
@@ -17,10 +17,18 @@ jobs:
       - uses: actions/checkout@v4
 
       - name: Multi-stage Docker build (Maven + JUnit -> Thin JRE)
-        run: docker build -t "bond-pricing:${{ github.sha }}" ./app
+        run: |
+          CHART_TAG=$(grep 'tag:' charts/bond-pricing/values.yaml | head -n1 | awk '{print $2}' | tr -d '"')
+          docker build -t "bond-pricing:${{ github.sha }}" -t "bond-pricing:${CHART_TAG}" ./app
 
       - name: Import image into k3s containerd
-        run: docker save "bond-pricing:${{ github.sha }}" | sudo k3s ctr images import -
+        run: |
+          CHART_TAG=$(grep 'tag:' charts/bond-pricing/values.yaml | head -n1 | awk '{print $2}' | tr -d '"')
+          docker save "bond-pricing:${{ github.sha }}" "bond-pricing:${CHART_TAG}" | sudo k3s ctr images import -
+
+      - name: Trigger ArgoCD Hard Refresh (syncs lab-argocd from GitHub main)
+        run: |
+          kubectl annotate application bond-pricing -n argocd argocd.argoproj.io/refresh=hard --overwrite || true
 
   deploy-dev:
     needs: build-and-import
@@ -34,7 +42,6 @@ jobs:
             -f ./charts/bond-pricing/values.yaml \
             -f ./charts/bond-pricing/environments/values-dev.yaml \
             --set "image.tag=${{ needs.build-and-import.outputs.tag }}" \
-            --set appVersionLabel=v2 \
             --set db.password="StrongLabPass#2026" \
             --set service.type=NodePort \
             --set service.nodePort=30801 \
@@ -53,7 +60,6 @@ jobs:
             -f ./charts/bond-pricing/values.yaml \
             -f ./charts/bond-pricing/environments/values-uat.yaml \
             --set "image.tag=${{ needs.build-and-import.outputs.tag }}" \
-            --set appVersionLabel=v2 \
             --set db.password="StrongLabPass#2026" \
             --set service.type=NodePort \
             --set service.nodePort=30802 \
@@ -69,8 +75,8 @@ jobs:
         run: |
           helm upgrade --install bond-pricing ./charts/bond-pricing \
             -n lab-helm --create-namespace \
+            -f ./charts/bond-pricing/values.yaml \
             --set "image.tag=${{ needs.build-and-import.outputs.tag }}" \
-            --set appVersionLabel=v2 \
             --set db.password="StrongLabPass#2026" \
             --set service.type=NodePort \
             --set service.nodePort=30800 \

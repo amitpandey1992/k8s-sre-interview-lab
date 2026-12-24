@@ -2,10 +2,10 @@ replicaCount: 2
 
 image:
   repository: bond-pricing
-  tag: "java-v2"
+  tag: "java-v3"
   pullPolicy: IfNotPresent
 
-appVersionLabel: "v2"
+appVersionLabel: "v3"
 
 service:
   type: ClusterIP

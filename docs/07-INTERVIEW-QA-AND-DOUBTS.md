@@ -152,3 +152,60 @@ Enterprise teams maintain 3 Maven repositories configured via `<distributionMana
 | **`CrashLoopBackOff`** | App exits on startup (e.g., `FAIL_STARTUP=true` → **Exit Code `1`**) | `kubectl logs --previous`, Loki, `kubectl describe pod` | `CrashLoopBackOff` is a **state** (`10s → 20s → 40s ... 5m` backoff), not the root cause itself. |
 | **Broken `readinessProbe`** | Probe points to `/nonexistent` (`404`), container stays `0/1 Running` (`0 restarts`) | `kubectl get endpoints`, `kubectl describe pod` (`Events`), Prometheus `kube_pod_status_ready` | With `maxUnavailable: 0`, Kubernetes halts the rollout and keeps old `v1` pods serving traffic (**Zero Downtime**). |
 | **`ImagePullBackOff`** | Wrong image tag (`nonexistent-tag-999`) or missing `imagePullSecret` | `kubectl describe pod` (`Events`), Prometheus `kube_pod_container_status_waiting_reason` | Container never starts, so **Loki has no app logs** — always check `kubectl describe pod` Events. |
+
+---
+
+## 6. Workloads, RBAC, Networking & Quick Revision Shortcuts
+
+### Q12: What is the difference between `Deployment` (Stateless), `StatefulSet` (Stateful), and `DaemonSet`?
+| Controller | Use Case | Pod Identity & Storage | Scaling Behavior |
+|---|---|---|---|
+| **`Deployment`** | Stateless APIs (`bond-pricing` Spring Boot) | Random pod names; interchangeable/disposable | Parallel scaling (`replicas: 1, 2, 3...`) |
+| **`StatefulSet`** | Databases (`bond-pricing-db` PostgreSQL) | Stable ordered names (`db-0`, `db-1`) + dedicated `PVC` per pod (`pgdata-bond-pricing-db-0`) | Ordered creation (`0 → 1`) & termination (`1 → 0`) |
+| **`DaemonSet`** | Node-level agents (`alloy`, `node-exporter`) | **Exactly 1 Pod per Worker Node** (auto-schedules when new nodes join) | Scales automatically with node count |
+
+---
+
+### Q13: How does `RBAC` work, and how do you remember it quickly?
+**Shortcut: `S - R - B` (*Who — What — Link*)**
+1. **`S` — Subject (Who):** `User` / `Group` (human) or `ServiceAccount` (pod, e.g., `bond-pricing-sa`).
+2. **`R` — Role / ClusterRole (What):** `resources` (`pods`, `configmaps`, `secrets`) + `verbs` (`get`, `list`, `create`, `delete`).
+   - `Role` = single namespace only; `ClusterRole` = cluster-wide (nodes, namespaces, PVs).
+3. **`B` — Binding (Link):** `RoleBinding` / `ClusterRoleBinding` attaches the Role to the Subject.
+- **Verify:** `kubectl auth can-i get secrets --as=system:serviceaccount:lab-helm:bond-pricing-sa -n lab-helm` → `no` ([`rbac-least-privilege.yaml`](../security/rbac-least-privilege.yaml)).
+
+---
+
+### Q14: What is the difference between `kind: Ingress`, `Egress`, and `NetworkPolicy`?
+- **`kind: Ingress` (URL Router):** Routes external HTTP/HTTPS requests (`api.bank.com/api/bonds`) to internal Kubernetes `Service`s (`bond-pricing:80`) and handles TLS termination via an Ingress Controller (NGINX/ALB/Traefik).
+- **`kind: NetworkPolicy` (Pod Firewall):** Controls L3/L4 pod-to-pod traffic using `podSelector`, `policyTypes: [Ingress, Egress]`, `from/to`, and `ports` ([`network-policy.yaml`](../security/network-policy.yaml)).
+- **Note:** There is no `kind: Egress` object; outbound traffic rules are defined under `policyTypes: [Egress]` inside `NetworkPolicy` (or via an Istio/Cilium Egress Gateway).
+
+---
+
+### Q15: Trace a request from User → Pod and the Response back (with OSI Layers)
+**Forward Path Shortcut: `D → I → S → P`**
+1. **`D` — DNS + Edge Firewall:** Resolves domain to Load Balancer IP; WAF/Security List allows `:443`.
+2. **`I` — Ingress + Load Balancer:** Terminates TLS (`:443`) and routes host/path to the target `Service`.
+3. **`S` — `Service` + `kube-proxy`:** Picks a **`Ready`** pod IP from `Endpoints` (`readinessProbe` passing).
+4. **`P` — Pod + `NetworkPolicy`:** Passes `NetworkPolicy` check, hits app (`:8080`), queries DB (`:5432`).
+
+**Return Path (Pod → User):**
+- No separate firewall rule is needed for responses — Linux **`conntrack`** (Stateful Connection Tracking) remembers the client IP/port and reverses NAT (`Pod:8080 → Service:80 → Ingress:443 → Browser Ephemeral Port`).
+- If the pod crashes or times out mid-request, the Ingress Controller returns **`502 Bad Gateway`** or **`504 Gateway Timeout`**.
+
+**OSI 7 Layers Shortcut (`1 → 7`): `P - D - N - T - S - P - A`** (*"Please Do Not Throw Sausage Pizza Away"*)
+- **Encapsulation (`7 → 1`):** App wraps data down to bits when sending.
+- **De-encapsulation (`1 → 7`):** Receiver unwraps bits up to App.
+- **Kubernetes Mapping:** **Ingress = L7** (HTTP/URL), **`Service` / `kube-proxy` = L4** (IP/Port), **`NetworkPolicy` = L3/L4** (Pod Firewall).
+
+---
+
+### 5-Minute Pre-Interview Cheat Sheet (All Shortcuts)
+- **RBAC:** `S - R - B` (`Subject` + `Role` + `Binding`)
+- **Traffic Flow:** `D → I → S → P` (`DNS` → `Ingress` → `Service` → `Pod`) + `conntrack` return
+- **OSI Layers:** `P - D - N - T - S - P - A` (`7 → 1` Encapsulate, `1 → 7` De-encapsulate)
+- **Workloads:** `Deployment` (Stateless) | `StatefulSet` (`db-0` + `PVC`) | `DaemonSet` (1 Pod/Node)
+- **Zero-Downtime:** Goal (not a 4th strategy) = `readinessProbe` + `maxUnavailable: 0, maxSurge: 1` + `preStop`
+- **Observability:** Prometheus (Numbers) + Alloy (Collector) + Loki (Pre-crash Logs) + Grafana (UI)
+- **Exit Codes:** `137` = `OOMKilled` (`SIGKILL`) | `1` = App Crash (`CrashLoopBackOff` is a backoff state, not the cause) | `ImagePullBackOff` = check `kubectl describe` Events (no Loki logs)

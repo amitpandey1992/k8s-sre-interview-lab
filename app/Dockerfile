@@ -9,10 +9,10 @@ COPY src ./src
 RUN mvn -B clean package
 
 # Stage 2: Thin JRE-only runtime image (no JDK, no Maven, non-root user)
-FROM eclipse-temurin:17-jre-alpine
+FROM eclipse-temurin:17-jre-jammy
 WORKDIR /app
 
-RUN addgroup -S appgroup && adduser -S appuser -G appgroup
+RUN groupadd -r appgroup && useradd -r -g appgroup appuser
 USER appuser
 
 COPY --from=builder /build/target/bond-pricing-1.0.0.jar app.jar

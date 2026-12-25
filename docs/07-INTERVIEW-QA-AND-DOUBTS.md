@@ -231,3 +231,27 @@ Enterprise teams maintain 3 Maven repositories configured via `<distributionMana
 ### Q18: How do you partner with Traders, Business Managers, and Mentor Junior Engineers?
 - **With Traders & Business:** Respect **Market Open/Close Freeze Windows**, and during P1 incidents communicate **Business Impact + MTTR/Rollback ETA** first rather than low-level Kubernetes jargon.
 - **Mentoring & Developer Experience:** Build **Golden Paths** — 15-line caller CI workflows ([`caller-bond-pricing.yml`](../.github/workflows/caller-bond-pricing.yml)), standardized Helm charts, and pre-wired Grafana dashboards (Metrics + Logs + Traces) so 40+ teams ship safely and fast.
+
+---
+
+## 8. CI vs CD Boundary, GitOps Pillars & ArgoCD Credentials
+
+### Q19: Which parts of GitHub Actions are CI vs CD, and how does GitOps change CD?
+- **CI (Continuous Integration) — *"Validate code & build deployable artifact"*:**
+  - Checkout → Lint/Static checks (`helm lint`, SonarQube) → Unit tests (`mvn test`) → Security scan (Trivy) → Multi-stage `docker build` & push to registry.
+  - In [`reusable-microservice-ci.yml`](../.github/workflows/reusable-microservice-ci.yml): `maven-test-and-helm-lint` + `build-and-import` = **CI**.
+- **CD (Continuous Delivery / Deployment) — *"Deploy artifact across environments"*:**
+  - Deploy to `DEV` → Smoke test (`/healthz`) → Deploy to `UAT` → Optional Manual Approval Gate (**Continuous Delivery** vs **Continuous Deployment**) → `PROD` RollingUpdate.
+  - In [`reusable-microservice-ci.yml`](../.github/workflows/reusable-microservice-ci.yml): `deploy-dev`, `deploy-uat`, `deploy-prod` = **CD**.
+- **Interview Bonus (Push vs GitOps Pull):** In traditional CI/CD, GitHub Actions pushes `helm upgrade` to the cluster. In **GitOps (ArgoCD)**, CI only builds the image and bumps the tag in Git; **ArgoCD** inside the cluster pulls and syncs it.
+
+### Q20: What are the 4 Core Pillars of GitOps?
+1. **Declarative:** Desired state is described in YAML/Helm (`replicas: 3`, `tag: v4`), not imperative scripts.
+2. **Versioned & Immutable:** Every deployment is a Git commit; rollback is `git revert` with a full audit trail.
+3. **Pulled Automatically:** Software agents (ArgoCD/Flux) inside the cluster pull changes from Git.
+4. **Continuously Reconciled (Self-Healing):** If live cluster state drifts (`OutOfSync`), ArgoCD automatically reconciles it back to Git state.
+
+### Q21: How does ArgoCD manage cluster and Git credentials without exposing `kubeconfig` externally?
+- **Same Cluster (In-Cluster):** ArgoCD runs as pods in the `argocd` namespace and uses its mounted Kubernetes **`ServiceAccount` token** (`/var/run/secrets/kubernetes.io/serviceaccount/token`) + `ClusterRoleBinding` (RBAC) to call `https://kubernetes.default.svc` directly — no external `kubeconfig` ever leaves the cluster.
+- **Remote Clusters (Multi-Cluster):** `argocd cluster add` creates an `argocd-manager` ServiceAccount on the target cluster and stores its auth token/CA (or Cloud IAM/OIDC like AWS IRSA) inside a Kubernetes `Secret` in `argocd` labeled `argocd.argoproj.io/secret-type: cluster`.
+- **Private Git Repos:** Stored in `argocd` `Secret`s labeled `argocd.argoproj.io/secret-type: repository` (SSH deploy key, GitHub App, or PAT synced via HashiCorp Vault / External Secrets Operator).
